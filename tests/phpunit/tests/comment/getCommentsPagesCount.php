@@ -180,4 +180,39 @@ class Tests_Comment_GetCommentsPagesCount extends WP_UnitTestCase {
 
 		$wp_query->max_num_comment_pages = $org_max_num_comment_pages;
 	}
+
+	/**
+	 * Tests that the count is computed for the queried post when comments_template() hasn't run.
+	 *
+	 * @ticket 48323
+	 */
+	public function test_computes_count_for_queried_post_without_comments_template() {
+		update_option( 'comments_per_page', 5 );
+		update_option( 'thread_comments', true );
+
+		// 6 top-level comments and 10 replies.
+		$post_id  = self::factory()->post->create();
+		$comments = self::factory()->comment->create_post_comments( $post_id, 6 );
+		self::factory()->comment->create_post_comments( $post_id, 10, array( 'comment_parent' => $comments[0] ) );
+
+		$this->go_to( get_permalink( $post_id ) );
+
+		$this->assertSame( 2, get_comment_pages_count(), 'Only top-level comments should be counted when threaded.' );
+		$this->assertSame( 3, get_comment_pages_count( null, 2 ), 'The passed number of comments per page should be used.' );
+		$this->assertSame( 4, get_comment_pages_count( null, null, false ), 'All comments should be counted when not threaded.' );
+	}
+
+	/**
+	 * Tests that the count isn't computed outside of a singular request.
+	 *
+	 * @ticket 48323
+	 */
+	public function test_does_not_compute_count_outside_singular_request() {
+		$post_id = self::factory()->post->create();
+		self::factory()->comment->create_post_comments( $post_id, 11 );
+
+		$this->go_to( home_url( '/' ) );
+
+		$this->assertSame( 0, get_comment_pages_count() );
+	}
 }

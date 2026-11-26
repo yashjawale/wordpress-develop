@@ -1066,7 +1066,40 @@ function get_comment_pages_count( $comments = null, $per_page = null, $threaded 
 		$comments = $wp_query->comments;
 	}
 
-	if ( empty( $comments ) ) {
+	/*
+	 * Block themes don't call comments_template(), so `$wp_query->comments` is never
+	 * populated. Count the queried post's top-level comments instead.
+	 */
+	$top_level_count = null;
+
+	if ( null === $comments && $wp_query instanceof WP_Query && is_singular() ) {
+		$threaded ??= get_option( 'thread_comments' );
+
+		$top_level_args = array(
+			'count'   => true,
+			'orderby' => false,
+			'post_id' => get_queried_object_id(),
+			'status'  => 'approve',
+		);
+
+		if ( $threaded ) {
+			$top_level_args['parent'] = 0;
+		}
+
+		if ( is_user_logged_in() ) {
+			$top_level_args['include_unapproved'] = array( get_current_user_id() );
+		} else {
+			$unapproved_email = wp_get_unapproved_comment_author_email();
+
+			if ( $unapproved_email ) {
+				$top_level_args['include_unapproved'] = array( $unapproved_email );
+			}
+		}
+
+		$top_level_count = (int) ( new WP_Comment_Query() )->query( $top_level_args );
+	}
+
+	if ( empty( $comments ) && empty( $top_level_count ) ) {
 		return 0;
 	}
 
@@ -1086,7 +1119,9 @@ function get_comment_pages_count( $comments = null, $per_page = null, $threaded 
 
 	$threaded ??= get_option( 'thread_comments' );
 
-	if ( $threaded ) {
+	if ( null !== $top_level_count ) {
+		$count = ceil( $top_level_count / $per_page );
+	} elseif ( $threaded ) {
 		$walker = new Walker_Comment();
 		$count  = ceil( $walker->get_number_of_root_elements( $comments ) / $per_page );
 	} else {
